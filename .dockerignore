@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.git/
+tests/
+bias_detection_dataset_10000.csv
+bias_detection_dataset_5000.csv
+bias_detection_dataset_50000.csv
+*.pkl
