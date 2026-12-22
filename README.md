@@ -2,6 +2,52 @@
 
 Classifies text as biased or unbiased, explains why, and (new) proposes a **verified** neutral rewrite.
 
+## Architecture
+
+The v2 API (`bias/`) combines a TF-IDF + logistic regression classifier with a rule lexicon (rules can only raise the flag). `/rewrite` adds an optional LLM agent whose candidate is re-scored by the same detector.
+
+```mermaid
+flowchart LR
+    Client["Client (curl / Swagger UI)"]
+    subgraph apisg["FastAPI app: bias/api.py"]
+        Health["GET /health"]
+        Analyze["POST /analyze"]
+        Rewrite["POST /rewrite"]
+    end
+    Agent["RewriteAgent"]
+    LLM["LLM client (OpenAI-compatible)"]
+    Provider["Ollama / Groq / Gemini / OpenRouter"]
+    subgraph detsg["Detector: BiasModel"]
+        Clf["TF-IDF + LogisticRegression"]
+        Lex["Rule lexicon scan"]
+    end
+    Service["get_model (load or train)"]
+    Joblib[("bias_model.joblib + .sha256")]
+    CSV[("bias_dataset.csv + bias_detection_dataset_2000.csv")]
+    Train["python -m bias.train"]
+
+    Client --> Health
+    Client --> Analyze
+    Client --> Rewrite
+    Analyze --> Clf
+    Analyze --> Lex
+    Rewrite --> Agent
+    Agent -->|"score original and candidates"| Clf
+    Agent --> Lex
+    Agent --> LLM
+    LLM -->|"chat/completions"| Provider
+    Service -->|"hash-checked load"| Joblib
+    Service -->|"retrain if missing or invalid"| CSV
+    Service --> Clf
+    Train --> Service
+```
+
+- **API**: `bias/api.py` (`/health`, `/analyze`, `/rewrite`)
+- **Detector**: `bias/model.py` (`BiasModel`: classifier, per-text term explanation, `.sha256`-checked save/load) and `bias/lexicon.py` (rule findings)
+- **Rewrite agent**: `bias/agent.py` (up to 6 steps, re-scores each candidate with the detector) and `bias/llm.py` (provider presets, configured via `LLM_*` env vars, see `.env.example`)
+- **Model loading and data**: `bias/service.py`, `bias/data.py` (de-duplicated CSV loading), `bias/train.py`
+- **Streamlit app**: `main.py` is the separate original app and does not use the `bias/` package
+
 ## Two ways to run it
 
 **1. Streamlit app (original, `main.py`)**
